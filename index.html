@@ -131,11 +131,37 @@ if(S.sub)for(const k in S.sub){S.sub[k]=S.sub[k].filter(v=>!['سایر','میو�
 tidy();
 function lenders(e){const n=[...new Set(S.tx.filter(x=>x.cat==='درامد'&&x.type==='قرض').map(x=>x.person))];if(e?.person&&!n.includes(e.person))n.push(e.person);
 return n.length?`<select class="full" name="person" required aria-label="قرض‌دهنده">${PH}${n.map(p=>{const m=S.tx.filter(x=>isL(x)&&x.person===p);return `<option value="${esc(p)}" ${p===e?.person?'selected':''}>${esc(p)} (باقی ${fmt(sum(m,'in')-sum(m,'out'))})</option>`}).join('')}</select>`:'<p class="full">اول «اخذ قرض» را در درآمد ثبت کنید.</p><input class="full" name="person" required placeholder="نام شخص">'}
-function draw(){
+function bud(){S.bud=S.bud||{h:60,p:15,d:15};if(!S.bset){S.bset=1;S.auto=1500}return S.bud}
+function budgets(){const B=bud(),m=now().slice(0,7),M=S.tx.filter(x=>x.date.startsWith(m)),inc=sum(M,'in',x=>!isH(x)&&!isL(x))+mv(M),sal=sum(M,'in',x=>x.type==='معاش'),spent=(...c)=>sum(M,'out',x=>c.includes(x.cat));
+const rows=[['خانه و پرداخت نقد',inc*B.h/100,spent('خانه','خانواده')],['شخصی',sal*B.p/100,spent('شخصی')]];if(S.mod.l)rows.push(['پرداخت قرض',sal*B.d/100,spent('قرض')]);
+return `<h2>بودجه این ماه</h2>${rows.map(([n,b,o])=>{const l=Math.round(b-o);return `<div class="row"><span>${n}<small>بودجه ${fmt(Math.round(b))} | مصرف ${fmt(o)}</small></span><b class="${l<0?'out':'in'}" dir="ltr">${fmt(l)}</b></div>`}).join('')}`}
+const budForm=()=>{const B=bud();return `<h2>فیصدی بودجه</h2>${[['h','خانه (از درآمد ماه)'],['p','شخصی (از معاش)'],['d','قرض (از معاش)']].map(([k,t])=>`<label>${t} ٪<input data-bud="${k}" inputmode="decimal" value="${B[k]}"></label>`).join('')}<label>پس‌انداز ثابت از معاش<input data-bud="a" inputmode="decimal" value="${S.auto}"></label>
+<h2>قفل برنامه</h2><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN تازه (۴ تا ۸ رقم)"><button data-lk="set">ذخیره PIN</button><button data-lk="fp">فعال‌کردن اثر انگشت</button><button data-lk="off">برداشتن قفل</button><p id="lm" class="out"></p>`};
+const LK='money-lock';let lk=null;try{lk=JSON.parse(localStorage.getItem(LK))}catch(e){}
+const keep=()=>localStorage.setItem(LK,JSON.stringify(lk));
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+const hash=async p=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(lk.salt+p)));
+function lock(){if(!lk)return;document.querySelector('main').style.display='none';if($('lock')&&$('lock').isConnected)return;const d=document.createElement('div');d.id='lock';d.style.cssText='max-width:320px;margin:60px auto;padding:16px;display:grid;gap:10px;text-align:center';
+d.innerHTML=`<h1>🔒 قفل است</h1><input id="lp" type="password" inputmode="numeric" placeholder="PIN"><button class="go" data-lk="open">باز کردن</button>${lk.cred?'<button data-lk="scan">اثر انگشت</button>':''}<p id="le" class="out"></p><button data-lk="forgot">PIN را فراموش کردم</button>`;document.body.appendChild(d)}
+function unlock(){$('lock').remove();document.querySelector('main').style.display=''}
+async function lockAct(b){const a=b.dataset.lk,say=t=>{const e=$('le')||$('lm');if(e)e.textContent=t};
+try{if(a==='open'){if(await hash(norm($('lp').value))===lk.h)unlock();else say('PIN درست نیست')}
+if(a==='set'){const p=norm($('pin').value);if(!/^\d{4,8}$/.test(p))return say('۴ تا ۸ رقم بنویسید');lk={salt:hex(rnd(16)),cred:lk&&lk.cred};lk.h=await hash(p);keep();$('pin').value='';say('PIN ذخیره شد')}
+if(a==='off'){localStorage.removeItem(LK);lk=null;say('قفل برداشته شد')}
+if(a==='fp'){if(!lk)return say('اول PIN بسازید');const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'دخل و خرج من'},user:{id:rnd(16),name:'user',displayName:'user'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'}}});lk.cred=btoa(String.fromCharCode(...new Uint8Array(c.rawId)));keep();say('اثر انگشت فعال شد')}
+if(a==='scan'){await navigator.credentials.get({publicKey:{challenge:rnd(32),userVerification:'required',allowCredentials:[{type:'public-key',id:Uint8Array.from(atob(lk.cred),c=>c.charCodeAt(0))}]}});unlock()}
+if(a==='forgot'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='همه معلومات پاک شود؟';return}localStorage.removeItem(KEY);localStorage.removeItem(LK);location.reload()}}catch(e){say('انجام نشد. از PIN استفاده کنید.')}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-lk]');if(b)lockAct(b)});
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.bud;if(!k)return;const v=+norm(e.target.value);if(v>=0){if(k==='a')S.auto=v;else S.bud[k]=v;save()}draw()});
+let away=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(away&&Date.now()-away>60000)lock()});
+async function backup(){const data=new Blob([JSON.stringify(S)],{type:'application/json'});try{await dl.save({filename:'backup-'+now()+'.json',data})}catch(e){msg='دانلود پشتیبان انجام نشد.';draw()}}
+document.addEventListener('click',e=>{if(e.target.closest('[data-bk]'))backup()});
+function draw(){bud();
 if(!S.ready){$('nav').innerHTML='';$('view').innerHTML='<h2>خوش آمدید! چه چیزهایی لازم دارید؟</h2>'+wz();return}
 $('nav').innerHTML=['ثبت','گزارش','ماهانه','تنظیمات','پس‌انداز'].map((n,i)=>i===2||i===4&&!S.mod.s?'':`<button data-t="${i}" class="${i===tab?'on':''}">${n}</button>`).join('');
 const T=S.tx,inc=sum(T,'in'),exp=sum(T,'out'),cat=c=>sum(T,'out',x=>x.cat===c);let h=msg?`<p class="out">${msg}</p>`:'';
-if(tab<3&&S.mod.h)h+=panel();if(tab===0)h+=hero();
+if(tab<3&&S.mod.h)h+=panel();if(tab===0)h+=hero()+budgets();
 if(tab===0){const e=T.find(x=>x.id===edit),d=new Date(),today=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 if(kind==='in'){if(!S.types.includes(sel))sel=''}else if(!S.cats.includes(sel))sel='';
 const isR=sel===H||sel==='خانواده'||sel==='قرض',pick=sel==='خانواده'?famPick(e):sel==='قرض'&&kind==='out'?lenders(e):isR?`<input class="full" name="person" required autocomplete="off" placeholder="${sel===H?'از طرف':'نام شخص'}" value="${esc(e?.person)}">`:'';
@@ -155,9 +181,9 @@ h+=`<input type="month" id="month" value="${month}" aria-label="گزارش ما�
 <h2>درآمد بر اساس نوع</h2>${S.types.filter(t=>t!==H&&t!=='قرض').map(t=>`<div class="row"><span>${esc(t)}</span><b>${fmt(sum(M,'in',x=>x.type===t))}</b></div>`).join('')}
 <div class="row"><span>سهم من از حواله</span><b>${fmt(mv(M))}</b></div><h2>مصارف بر اساس دسته</h2>${S.cats.filter(c=>c!==H&&c!=='قرض').map(c=>`<div class="row"><span>${esc(L(c))}</span><b>${fmt(sum(M,'out',x=>x.cat===c))}</b></div>`).join('')}${details(M)}<h2>قرض این ماه</h2>${loans(M)}<h2>حواله این ماه (جدا از حساب خودتان)</h2>${hawala(M)}<h2>جزئیات معاملات</h2>${list(M)}`}
 if(tab===3)h+=`<h2>افزودن نوع درآمد</h2><input id="nt" placeholder="نام"><button data-add="types">افزودن</button><h2>افزودن دسته مصرف</h2><input id="nc" placeholder="نام"><button data-add="cats">افزودن</button>
-<h2>بخش‌ها</h2>${wz()}<h2>پشتیبان‌گیری</h2><p>متن زیر را کاپی و جای امن نگه دارید. برای بازگرداندن، آن را اینجا بچسبانید.</p><input type="file" id="file" accept=".json,.txt"><textarea id="bk" rows="6" dir="ltr">${esc(JSON.stringify(S))}</textarea><button data-restore>بازگرداندن (جایگزین معلومات فعلی)</button>`;
+<h2>بخش‌ها</h2>${wz()}${budForm()}<h2>پشتیبان‌گیری</h2><button data-bk>دانلود پشتیبان</button><p>برای بازگرداندن، فایل پشتیبان را انتخاب کنید.</p><input type="file" id="file" accept=".json,.txt"><textarea id="bk" hidden></textarea><button data-restore>بازگرداندن (جایگزین معلومات فعلی)</button>`;
 if(tab===4)h+=savingView();
-if(tab===1)h=rep?reportView():'<button class="go" data-rep="1">📄 گزارش کامل و جستجو</button>'+h;
+if(tab===1)h=rep?reportView():budgets()+'<button class="go" data-rep="1">📄 گزارش کامل و جستجو</button>'+h;
 $('view').innerHTML=h;if(tab===1&&rep)results()}
 document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
 if('pdf'in d){pdf();return}
@@ -193,7 +219,7 @@ document.addEventListener('change',ev=>{const t=ev.target;if(t.name==='type'&&ki
 const k={};for(const n of ['amt','note','date'])k[n]=t.form[n].value;sel=t.value;draw();for(const n in k)$('f')[n].value=k[n];return}
 if(t.id==='auto'||t.id==='goal'){const v=num(t.value);if(v>=0){S[t.id]=v;save()}draw();return}
 if(t.id==='who')who=t.value;else if(t.id==='month')month=t.value;else return;draw()});
-draw();
+draw();lock();
 </script>
 </body>
 </html>
