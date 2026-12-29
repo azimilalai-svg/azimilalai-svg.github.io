@@ -129,23 +129,28 @@ function tidy(){S.types=S.types.filter(t=>t!=='انتقالی'&&t!=='متفرق�
 for(const x of S.tx)if(x.type==='متفرقه')x.type='تجارت';
 if(S.sub)for(const k in S.sub){S.sub[k]=S.sub[k].filter(v=>!['سایر','میوه (بجای چاشت)','رنگ بوت','اصلاح مو'].includes(v));if(!S.sub[k].includes('صحت'))S.sub[k].push('صحت')}}
 tidy();
-function lenders(e){const L_=debts().filter(d=>d.got>d.paid||d.p===e?.person);
-return L_.length?`<select class="full" name="person" required aria-label="قرض‌دهنده">${PH}${L_.map(d=>`<option value="${esc(d.k)}" ${(e?d.k===e.person+'|'+(e.cur||'افغانی'):d.k===preK)?'selected':''}>${esc(d.p)} (باقی ${fmt(d.got-d.paid)} ${d.c})</option>`).join('')}</select>`:'<p class="full">قرض باقی‌مانده‌ای نیست. اول «اخذ قرض» را ثبت کنید.</p><select class="full" name="person" required></select>'}
+function lenders(e){const L_=[...debts().filter(d=>d.got>d.paid||d.p===e?.person).map(d=>({k:d.k,p:d.p,left:d.got-d.paid,c:d.c,w:'نقدی'})),...owes().filter(o=>o.left>0||o.id===e?.owe).map(o=>({k:o.k,p:o.p,left:o.left,c:o.c,w:o.why}))];
+return L_.length?`<select class="full" name="person" required aria-label="قرض‌دهنده">${PH}${L_.map(d=>`<option value="${esc(d.k)}" ${(e?d.k===e.person+'|'+(e.cur||'افغانی')+(e.owe?'|'+e.owe:''):d.k===preK)?'selected':''}>${esc(d.p)}، ${esc(d.w)} (باقی ${fmt(d.left)} ${d.c})</option>`).join('')}</select>`:'<p class="full">قرض باقی‌مانده‌ای نیست. اول «اخذ قرض» را ثبت کنید.</p><select class="full" name="person" required></select>'}
 let preK='',vw='r';
 function bud(){S.bud=S.bud||{h:60,p:15,d:15};if(!S.bset){S.bset=1;S.auto=1500}return S.bud}
 const SEC={h:['خانه و پرداخت نقد',['خانه','خانواده']],p:['شخصی',['شخصی']],d:['پرداخت قرض',['قرض']]};
 function calc(){const B=bud(),m=now().slice(0,7),M=S.tx.filter(x=>x.date.startsWith(m)),inc=sum(M,'in',x=>!isH(x)&&!isL(x))+mv(M.filter(x=>!x.sec)),sal=sum(M,'in',x=>x.type==='معاش');
 return Object.entries(SEC).filter(([k])=>k!=='d'||S.mod.l).map(([k,[n,c]])=>{let b=(k==='h'?inc:sal)*B[k]/100+mv(M.filter(x=>x.sec===k));
 for(const a of S.adj||[])if(a.m===m)b+=(a.to===k?a.amt:0)-(a.from===k?a.amt:0);const o=sum(M,'out',x=>c.includes(x.cat));return{k,n,b,o,l:Math.round(b-o)}})}
+const loanFree=()=>{const m=now().slice(0,7);return sum(S.tx.filter(x=>x.date.startsWith(m)&&x.cat==='درامد'&&x.type==='قرض'),'in')-(S.adj||[]).reduce((t,a)=>t+(a.m===m&&a.from==='loan'?a.amt:0),0)};
 function budgets(){const R=calc(),op=R.map(x=>`<option value="${x.k}">${x.n}</option>`).join('');
 return `<h2>بودجه این ماه</h2>${R.map(x=>`<div class="row"><span>${x.n}<small>بودجه ${fmt(Math.round(x.b))} | مصرف ${fmt(x.o)}</small></span><b class="${x.l<0?'out':'in'}" dir="ltr">${fmt(x.l)}</b></div>`).join('')}
+<h2>استفاده از قرض دریافتی</h2><p>قرض اختصاص‌نیافته این ماه: <b>${fmt(loanFree())}</b></p><div class="grid"><select id="lt" aria-label="بخش">${op}</select><input id="la" inputmode="decimal" placeholder="مبلغ"><button class="full go" data-al>اختصاص به بودجه</button></div>
 <h2>انتقال بین بخش‌ها</h2><div class="grid"><label>از<select id="af">${op}</select></label><label>به<select id="at">${op}</select></label><input class="full" id="aa" inputmode="decimal" placeholder="مبلغ"><button class="full go" data-adj>انتقال</button></div>
-${(S.adj||[]).map((a,i)=>`<div class="row"><span>${SEC[a.from][0]} ← به ${SEC[a.to][0]}<small>${a.m}</small></span><span><b>${fmt(a.amt)}</b> <button data-undo="${i}">حذف</button></span></div>`).join('')}`}
+${(S.adj||[]).map((a,i)=>`<div class="row"><span>${a.from==='loan'?'از قرض':SEC[a.from][0]} ← به ${SEC[a.to][0]}<small>${a.m}</small></span><span><b>${fmt(a.amt)}</b> <button data-undo="${i}">حذف</button></span></div>`).join('')}`}
 const CUR=['افغانی','دالر','تومان','کلدار'];
 const q_=x=>x.cur&&x.cur!=='افغانی'?x.famt:x.in||x.out;
-function debts(){const m={};for(const x of S.tx)if(isL(x)){const c=x.cur||'افغانی',k=x.person+'|'+c,d=m[k]||(m[k]={k,p:x.person,c,got:0,paid:0,tx:[]});d[x.in?'got':'paid']+=q_(x);d.tx.push(x)}
+function debts(){const m={};for(const x of S.tx)if(isL(x)&&!x.owe){const c=x.cur||'افغانی',k=x.person+'|'+c,d=m[k]||(m[k]={k,p:x.person,c,got:0,paid:0,tx:[]});d[x.in?'got':'paid']+=q_(x);d.tx.push(x)}
 return Object.values(m).filter(d=>d.got>0&&S.closed?.[d.k]!==d.tx.length)}
-function payables(){return `<h2>لیست قابل پرداخت (قرض‌ها)</h2>${debts().map(d=>{const l=d.got-d.paid;return `<div class="row"><span>${esc(d.p)}<small>گرفته ${fmt(d.got)} | پرداخته ${fmt(d.paid)}</small></span><span>${l>0?`<b class="out">${fmt(l)} ${d.c}</b> <button data-pay="${esc(d.k)}">پرداخت</button>`:'<b class="in">تسویه شد</b> <button data-close="'+esc(d.k)+'">پاک از لیست</button>'} <button data-dp="${esc(d.k)}">PDF</button></span></div>`}).join('')||'<p>قرضی باقی نیست.</p>'}<p id="pm2" class="out"></p>`}
+const owes=()=>(S.owe||[]).filter(o=>!o.closed).map(o=>{const tx=S.tx.filter(x=>x.owe===o.id),paid=tx.reduce((t,x)=>t+q_(x),0);return{...o,tx,paid,left:o.amt-paid,k:o.p+'|'+o.c+'|'+o.id}});
+function oweView(){return `<h2>بدهی بابت جنس و خدمات</h2><form id="ow"><input name="p" placeholder="نام شخص" required><input name="why" placeholder="بابت (کالا یا خدمات)" required><input name="amt" inputmode="decimal" placeholder="مبلغ" required><select name="c" aria-label="واحد پول">${CUR.map(c=>`<option>${c}</option>`).join('')}</select><button class="full go">افزودن به لیست</button></form>
+${owes().map(o=>`<div class="row"><span>${esc(o.p)}<small>${esc(o.why)} | اصل ${fmt(o.amt)} | پرداخته ${fmt(o.paid)}</small></span><span>${o.left>0?`<b class="out">${fmt(o.left)} ${o.c}</b> <button data-pay="${esc(o.k)}">پرداخت</button>`:`<b class="in">تسویه شد</b> <button data-oc="${o.id}">پاک از لیست</button>`} <button data-op="${o.id}">PDF</button>${o.tx.length?'':` <button data-od="${o.id}">حذف</button>`}</span></div>`).join('')||'<p>بدهی ثبت نشده است.</p>'}`}
+function payables(){return `<h2>قرض‌های نقدی</h2>${debts().map(d=>{const l=d.got-d.paid;return `<div class="row"><span>${esc(d.p)}<small>گرفته ${fmt(d.got)} | پرداخته ${fmt(d.paid)}</small></span><span>${l>0?`<b class="out">${fmt(l)} ${d.c}</b> <button data-pay="${esc(d.k)}">پرداخت</button>`:'<b class="in">تسویه شد</b> <button data-close="'+esc(d.k)+'">پاک از لیست</button>'} <button data-dp="${esc(d.k)}">PDF</button></span></div>`}).join('')||'<p>قرضی باقی نیست.</p>'}<p id="pm2" class="out"></p>`}
 const curF=e=>`<label>واحد پول قرض<select name="cur">${kind==='out'?'<option value="">مطابق قرض انتخاب‌شده</option>':CUR.map(c=>`<option ${c===e?.cur?'selected':''}>${c}</option>`).join('')}</select></label><label>مبلغ به همان واحد (اگر افغانی نیست)<input name="famt" inputmode="decimal" value="${e?.famt||''}"></label>`;
 function budgetView(){const T=S.tx;return (S.mod.h?panel():'')+hero()+budgets()+(S.mod.h?`<h2>حواله (امانت)</h2>${hawala(T)}<h2>تاریخچه انتقال از حواله</h2>${list(T.filter(x=>x.move))}`:'')}
 const budForm=()=>{const B=bud();return `<h2>فیصدی بودجه</h2>${[['h','خانه (از درآمد ماه)'],['p','شخصی (از معاش)'],['d','قرض (از معاش)']].map(([k,t])=>`<label>${t} ٪<input data-bud="${k}" inputmode="decimal" value="${B[k]}"></label>`).join('')}<label>پس‌انداز ثابت از معاش<input data-bud="a" inputmode="decimal" value="${S.auto}"></label>
@@ -196,7 +201,7 @@ h+=`<input type="month" id="month" value="${month}" aria-label="گزارش ما�
 if(tab===3)h+=`<h2>افزودن نوع درآمد</h2><input id="nt" placeholder="نام"><button data-add="types">افزودن</button><h2>افزودن دسته مصرف</h2><input id="nc" placeholder="نام"><button data-add="cats">افزودن</button>
 <h2>بخش‌ها</h2>${wz()}${budForm()}<h2>پشتیبان‌گیری</h2><button data-bk>دانلود پشتیبان</button><p>برای بازگرداندن، فایل پشتیبان را انتخاب کنید.</p><input type="file" id="file" accept=".json,.txt"><textarea id="bk" hidden></textarea><button data-restore>بازگرداندن (جایگزین معلومات فعلی)</button>`;
 if(tab===4)h+=savingView();
-if(tab===1)h=`<nav><button data-sv="r" class="${vw==='r'?'on':''}">گزارشات</button><button data-sv="b" class="${vw==='b'?'on':''}">بودجه</button></nav>`+(vw==='r'?payables()+reportView():budgetView());
+if(tab===1)h=`<nav><button data-sv="r" class="${vw==='r'?'on':''}">گزارشات</button><button data-sv="b" class="${vw==='b'?'on':''}">بودجه</button></nav>`+(vw==='r'?oweView()+payables()+reportView():budgetView());
 $('view').innerHTML=h;if(tab===1&&vw==='r')results()}
 document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
 if('pdf'in d){pdf();return}
@@ -224,14 +229,19 @@ if(d.sv){vw=d.sv}else if('adj'in d){const f=$('af').value,t=$('at').value,n=num(
 else if(d.undo){S.adj.splice(+d.undo,1);save()}
 else if(d.pay){preK=d.pay;tab=0;kind='out';sel='قرض';edit=null;scrollTo(0,0)}
 else if(d.close){const x=debts().find(x=>x.k===d.close);(S.closed=S.closed||{})[x.k]=x.tx.length;save()}
+else if(d.oc){S.owe.find(o=>o.id==d.oc).closed=1;save()}
+else if(d.od){if(!d.sure){d.sure=1;b.textContent='مطمئن؟';return}S.owe=S.owe.filter(o=>o.id!=d.od);save()}
+else if(d.op){const o=owes().find(o=>o.id==d.op);pdf(o.tx,`${o.p}، ${o.why}: اصل ${fmt(o.amt)}، پرداخته ${fmt(o.paid)} ${o.c}`);return}
+else if('al'in d){const t=$('lt').value,n=num($('la').value);if(!(n>0&&n<=loanFree())){b.textContent='مبلغ بیشتر از قرض آزاد یا نادرست است';return}(S.adj=S.adj||[]).push({m:now().slice(0,7),from:'loan',to:t,amt:n});save()}
 else if(d.dp){const x=debts().find(x=>x.k===d.dp);pdf(x.tx,`پرداخت قرض ${x.p}: گرفته ${fmt(x.got)}، پرداخته ${fmt(x.paid)} ${x.c}`).then(()=>{if($('pm'))$('pm2').textContent=$('pm').textContent});return}
 else return;draw()});
 document.addEventListener('submit',ev=>{ev.preventDefault();const f=new FormData(ev.target),n=num(f.get('amt'));
+if(ev.target.id==='ow'){const a=num(f.get('amt'));if(!(a>0)){msg='مبلغ را درست بنویسید.';draw();return}msg='';(S.owe=S.owe||[]).push({id:Date.now(),p:f.get('p').trim().replace(/\|/g,''),why:f.get('why').trim(),amt:a,c:f.get('c')});save();draw();return}
 if(ev.target.id==='wz'){const v=num(f.get('auto')||0);S.mod={h:f.has('h'),l:f.has('l'),s:f.has('s')};S.auto=S.mod.s&&v>0?v:0;S.ready=1;sel='';tab=0;save();draw();return}
 if(ev.target.id==='sf'){const k=+f.get('dir');if(!(n>0)||(k<0&&n>sv(S.tx))){msg='مبلغ نادرست یا بیشتر از موجودی است.';draw();return}
 msg='';S.tx.push({id:Date.now(),in:0,out:0,save:k*n,cat:'پس‌انداز',type:k>0?'واریز':'برداشت',note:f.get('note').trim(),date:f.get('date')});save();draw();return}
 if(!(n>0)){msg='مبلغ را درست بنویسید.';draw();return}msg='';
-const x={id:edit||Date.now(),in:kind==='in'?n:0,out:kind==='out'?n:0,cat:kind==='in'?'درامد':f.get('cat'),type:(f.get('type')||'').trim(),note:f.get('note').trim(),date:f.get('date'),person:f.has('person')?f.get('person').trim()||NP:undefined};if(x.cat==='قرض'||x.type==='قرض'){if(kind==='out'){const [p,c]=String(x.person).split('|');x.person=p;x.cur=c||'افغانی'}else x.cur=f.get('cur')||'افغانی';
+const x={id:edit||Date.now(),in:kind==='in'?n:0,out:kind==='out'?n:0,cat:kind==='in'?'درامد':f.get('cat'),type:(f.get('type')||'').trim(),note:f.get('note').trim(),date:f.get('date'),person:f.has('person')?f.get('person').trim()||NP:undefined};if(x.cat==='قرض'||x.type==='قرض'){if(kind==='out'){const [p,c,o]=String(x.person).split('|');x.person=p;x.owe=o?+o:undefined;x.cur=c||'افغانی'}else x.cur=f.get('cur')||'افغانی';
 if(x.cur!=='افغانی'){x.famt=num(f.get('famt')||'');if(!(x.famt>0)){msg='مبلغ را به '+x.cur+' هم بنویسید.';draw();return}}preK=''}
 if(x.person&&!S.people.includes(x.person))S.people.push(x.person);
 const i=S.tx.findIndex(t=>t.id===x.id);i<0?S.tx.push(x):S.tx[i]=x;
